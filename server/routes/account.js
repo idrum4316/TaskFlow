@@ -36,7 +36,8 @@ router.put('/password', async (req, res) => {
 
   const match = await bcrypt.compare(current_password, user.password_hash);
   if (!match) {
-    return res.status(401).json({ error: 'Current password is incorrect' });
+    // Not 401: the session is valid, and the client treats 401 as session expiry.
+    return res.status(400).json({ error: 'Current password is incorrect' });
   }
 
   user.password_hash = await bcrypt.hash(new_password, SALT_ROUNDS);
