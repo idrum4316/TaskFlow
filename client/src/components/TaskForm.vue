@@ -595,8 +595,12 @@ const props = defineProps({
   readOnly: { type: Boolean, default: false },
   statuses: { type: Array, default: () => [] },
   labels: { type: Array, default: () => [] },
+  // Bound via @save / @auto-save. Declared as props rather than emits so the
+  // parent's async handler can be awaited and its errors surfaced here.
+  onSave: { type: Function, default: null },
+  onAutoSave: { type: Function, default: null },
 });
-const emit = defineEmits(['save', 'close', 'open-task', 'auto-save', 'delete']);
+const emit = defineEmits(['close', 'open-task', 'delete']);
 
 const DEFAULT_STATUSES = [
   { id: 'todo', label: 'To Do', color: '#a1a1aa', done: false },
@@ -805,12 +809,12 @@ const hasTextChanges = computed(() => {
 });
 
 // Auto-save metadata fields (non-text) for existing tasks
-function autoSaveMetadata() {
-  if (!props.task || props.readOnly) return;
+async function autoSaveMetadata() {
+  if (!props.task || props.readOnly || !props.onAutoSave) return;
   autoSaving.value = true;
   errorMsg.value = '';
   try {
-    emit('auto-save', { ...form, due_date: form.due_date || null, recurrence: form.recurrence });
+    await props.onAutoSave({ ...form, due_date: form.due_date || null, recurrence: form.recurrence });
   } catch (err) {
     errorMsg.value = err.response?.data?.error || 'Auto-save failed';
   } finally {
@@ -847,7 +851,7 @@ async function handleSubmit() {
   errorMsg.value = '';
   saving.value = true;
   try {
-    await emit('save', { ...form, due_date: form.due_date || null, recurrence: form.recurrence });
+    await props.onSave?.({ ...form, due_date: form.due_date || null, recurrence: form.recurrence });
   } catch (err) {
     errorMsg.value = err.response?.data?.error || 'Failed to save task';
     saving.value = false;

@@ -95,7 +95,7 @@
 
 <script setup>
 import { ref, nextTick, onMounted } from 'vue';
-import api, { sessionExpired } from '@/api/client';
+import api, { resolveSessionRenewed, rejectSessionRenewal } from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
@@ -125,8 +125,7 @@ async function handleSubmit() {
         mfa_token: mfaToken.value,
         code: mfaCode.value,
       });
-      authStore.setSession(data);
-      sessionExpired.value = false;
+      completeSignIn(data);
     } else {
       const { data } = await api.post('/auth/login', { email: email.value, password: password.value });
       if (data.mfa_required) {
@@ -136,8 +135,7 @@ async function handleSubmit() {
         mfaRef.value?.focus();
         return;
       }
-      authStore.setSession(data);
-      sessionExpired.value = false;
+      completeSignIn(data);
     }
   } catch (err) {
     errorMsg.value = err.response?.data?.error || 'Login failed. Please try again.';
@@ -146,8 +144,24 @@ async function handleSubmit() {
   }
 }
 
+function completeSignIn(data) {
+  const previousUserId = authStore.user?.id;
+  authStore.setSession(data);
+
+  if (previousUserId && data.user?.id !== previousUserId) {
+    // A different account signed in: the pending changes belong to the
+    // previous user, so drop them rather than replaying them under this one,
+    // and reload to clear the previous user's state from the page.
+    rejectSessionRenewal();
+    window.location.assign('/');
+    return;
+  }
+
+  resolveSessionRenewed();
+}
+
 function handleLogout() {
-  sessionExpired.value = false;
+  rejectSessionRenewal();
   authStore.logout();
 }
 </script>

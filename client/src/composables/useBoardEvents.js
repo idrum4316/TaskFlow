@@ -1,4 +1,6 @@
 import { watch, onUnmounted, ref } from 'vue';
+import { sessionExpired } from '@/api/client';
+import { useAuthStore } from '@/stores/auth';
 import { useBoardsStore } from '@/stores/boards';
 import { useTasksStore } from '@/stores/tasks';
 import { useNotesStore } from '@/stores/notes';
@@ -73,7 +75,16 @@ export function useBoardEvents(boardId) {
     ws.onclose = (e) => {
       connected.value = false;
       ws = null;
-      // Don't reconnect on auth/permission errors (custom close codes)
+      // Token rejected: prompt for sign-in, unless the session has been
+      // renewed meanwhile, in which case reconnect straight away. Either way
+      // the token watcher below reconnects once a new token is set.
+      if (e.code === 4401) {
+        const current = localStorage.getItem('token');
+        if (current && current !== token) connect(id);
+        else if (current) sessionExpired.value = true;
+        return;
+      }
+      // Don't reconnect on other auth/permission errors (custom close codes)
       if (e.code >= 4400 && e.code < 4500) return;
       scheduleReconnect();
     };
@@ -148,6 +159,14 @@ export function useBoardEvents(boardId) {
   watch(boardId, (newId) => {
     connect(newId);
   }, { immediate: true });
+
+  // After signing in again (e.g. via the session-expired modal), resume live
+  // updates if the socket was dropped. The 'connected' handler refetches the
+  // board on reconnect, so changes missed in the meantime are picked up.
+  const authStore = useAuthStore();
+  watch(() => authStore.token, (newToken) => {
+    if (newToken && currentBoardId && !connected.value) connect(currentBoardId);
+  });
 
   onUnmounted(() => {
     disconnect();
